@@ -459,7 +459,7 @@ private class DirectionDialView(context: Context) : View(context) {
         val magneticLabel = if (localDeclination == null) {
             "N magnético: aguardando localização"
         } else {
-            "N magnético: \${"%.2f".format(java.util.Locale.US, localDeclination)}°"
+            "N magnético: ${"%.2f".format(java.util.Locale.US, localDeclination)}°"
         }
         canvas.drawText(magneticLabel, cx, cy + radius + side * 0.15f, paint)
         paint.color = if (savedReference == null) Color.GRAY else Color.rgb(45, 90, 180)
