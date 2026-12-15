@@ -6,6 +6,8 @@
     <application
         android:allowBackup="true"
         android:label="Bússola Radiestésica"
+        android:icon="@drawable/ic_launcher_compass"
+        android:roundIcon="@drawable/ic_launcher_compass"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
