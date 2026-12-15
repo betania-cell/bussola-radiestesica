@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var referenceInput: EditText
     private lateinit var dialView: DirectionDialView
     private lateinit var referenceStatus: TextView
+    private val referencePrefs by lazy { getSharedPreferences("mesa_reference", Context.MODE_PRIVATE) }
     private var currentDeclination: Float? = null
     private var previousLocation: Location? = null
     private var lastLocation: Location? = null
@@ -131,7 +132,7 @@ class MainActivity : Activity() {
         page.addView(dialTitle, matchWrap())
 
         val dialHint = makeText(
-            "A seta mostra o ângulo que você informar. O mostrador não detecta o norte sozinho.",
+            "Alinhe a borda superior do telefone com uma direção conhecida e informe o azimute geográfico dessa direção. O app guarda essa referência, mas não acompanha movimentos do aparelho.",
             13f, false
         )
         page.addView(dialHint, matchWrap())
@@ -144,7 +145,7 @@ class MainActivity : Activity() {
         page.addView(dialView, dialParams)
 
         referenceInput = EditText(this).apply {
-            hint = "Azimute geográfico da referência (0° a 360°)"
+            hint = "Azimute geográfico da borda superior (0° a 360°)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             gravity = Gravity.CENTER
             setSingleLine(true)
@@ -152,16 +153,17 @@ class MainActivity : Activity() {
         page.addView(referenceInput, matchWidth())
 
         val referenceButton = Button(this).apply {
-            text = "MARCAR DIREÇÃO NO MOSTRADOR"
+            text = "SALVAR REFERÊNCIA DA MESA"
             setOnClickListener { setReferenceBearing() }
         }
         page.addView(referenceButton, matchWidth())
 
         referenceStatus = makeText(
-            "Nenhuma direção de referência marcada.", 13f, false
+            "Nenhuma referência da mesa salva.", 13f, false
         )
         referenceStatus.setPadding(0, dp(6), 0, dp(4))
         page.addView(referenceStatus, matchWrap())
+        restoreReference()
 
         val locateButton = Button(this).apply {
             text = "OBTER / ATUALIZAR LOCALIZAÇÃO"
@@ -280,9 +282,20 @@ class MainActivity : Activity() {
             return
         }
         val normalized = if (bearing == 360f) 0f else bearing
+        referencePrefs.edit().putFloat("table_reference_bearing", normalized).apply()
         dialView.setBearing(normalized)
         referenceStatus.text =
-            "Referência marcada: ${decimal.format(normalized.toDouble())}° a partir do norte geográfico."
+            "Referência salva: ${decimal.format(normalized.toDouble())}°. Alinhe a borda superior do telefone com essa direção."
+    }
+
+    private fun restoreReference() {
+        val saved = referencePrefs.getFloat("table_reference_bearing", Float.NaN)
+        if (!saved.isNaN()) {
+            referenceInput.setText(saved.toString())
+            dialView.setBearing(saved)
+            referenceStatus.text =
+                "Referência salva: ${decimal.format(saved.toDouble())}°. Para usá-la, alinhe fisicamente a borda superior do telefone com essa direção."
+        }
     }
 
     private fun convertBearing() {
