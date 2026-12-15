@@ -139,7 +139,7 @@ class MainActivity : Activity() {
 
         dialView = DirectionDialView(this)
         dialView.setDeclination(currentDeclination)
-        val dialParams = LinearLayout.LayoutParams(dp(280), dp(280))
+        val dialParams = LinearLayout.LayoutParams(dp(280), dp(320))
         dialParams.gravity = Gravity.CENTER
         dialParams.topMargin = dp(10)
         dialParams.bottomMargin = dp(10)
@@ -374,9 +374,10 @@ class MainActivity : Activity() {
 private class DirectionDialView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var declination: Float? = null
+    private var referenceBearing: Float? = null
 
     fun setBearing(value: Float) {
-        // Mantido para compatibilidade com a referência salva; o mostrador usa o norte verdadeiro como zero.
+        referenceBearing = value
         invalidate()
     }
 
@@ -441,6 +442,10 @@ private class DirectionDialView(context: Context) : View(context) {
             // O norte magnético tem azimute geográfico igual à declinação local.
             drawDirectionMarker(canvas, cx, cy, radius, localDeclination, Color.rgb(35, 115, 75))
         }
+        val savedReference = referenceBearing
+        if (savedReference != null) {
+            drawDirectionMarker(canvas, cx, cy, radius, savedReference, Color.rgb(45, 90, 180))
+        }
 
         paint.style = Paint.Style.FILL
         paint.color = Color.rgb(50, 55, 50)
@@ -457,6 +462,13 @@ private class DirectionDialView(context: Context) : View(context) {
             "N magnético: \${"%.2f".format(java.util.Locale.US, localDeclination)}°"
         }
         canvas.drawText(magneticLabel, cx, cy + radius + side * 0.15f, paint)
+        paint.color = if (savedReference == null) Color.GRAY else Color.rgb(45, 90, 180)
+        val referenceLabel = if (savedReference == null) {
+            "Referência: não definida"
+        } else {
+            "Referência salva: ${"%.1f".format(java.util.Locale.US, savedReference)}°"
+        }
+        canvas.drawText(referenceLabel, cx, cy + radius + side * 0.21f, paint)
     }
 
     private fun drawDirectionMarker(
