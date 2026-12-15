@@ -132,12 +132,13 @@ class MainActivity : Activity() {
         page.addView(dialTitle, matchWrap())
 
         val dialHint = makeText(
-            "Alinhe a borda superior do telefone com uma direção conhecida e informe o azimute geográfico dessa direção. O app guarda essa referência, mas não acompanha movimentos do aparelho.",
+            "A marca vermelha indica o norte geográfico (0°). A marca verde indica o norte magnético calculado. O mostrador é uma referência visual fixa, não acompanha o giro do telefone.",
             13f, false
         )
         page.addView(dialHint, matchWrap())
 
         dialView = DirectionDialView(this)
+        dialView.setDeclination(currentDeclination)
         val dialParams = LinearLayout.LayoutParams(dp(280), dp(280))
         dialParams.gravity = Gravity.CENTER
         dialParams.topMargin = dp(10)
@@ -145,7 +146,7 @@ class MainActivity : Activity() {
         page.addView(dialView, dialParams)
 
         referenceInput = EditText(this).apply {
-            hint = "Azimute geográfico da borda superior (0° a 360°)"
+            hint = "Azimute geográfico de referência (0° a 360°)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             gravity = Gravity.CENTER
             setSingleLine(true)
@@ -153,13 +154,13 @@ class MainActivity : Activity() {
         page.addView(referenceInput, matchWidth())
 
         val referenceButton = Button(this).apply {
-            text = "SALVAR REFERÊNCIA DA MESA"
+            text = "SALVAR REFERÊNCIA GEOGRÁFICA"
             setOnClickListener { setReferenceBearing() }
         }
         page.addView(referenceButton, matchWidth())
 
         referenceStatus = makeText(
-            "Nenhuma referência da mesa salva.", 13f, false
+            "Nenhuma referência geográfica salva.", 13f, false
         )
         referenceStatus.setPadding(0, dp(6), 0, dp(4))
         page.addView(referenceStatus, matchWrap())
@@ -261,6 +262,7 @@ class MainActivity : Activity() {
         )
         val declination = field.declination
         currentDeclination = declination
+        if (::dialView.isInitialized) dialView.setDeclination(declination)
         val direction = if (declination >= 0) "leste" else "oeste"
         declinationText.text =
             "Declinação: ${decimal.format(kotlin.math.abs(declination.toDouble()))}° $direction"
@@ -285,7 +287,7 @@ class MainActivity : Activity() {
         referencePrefs.edit().putFloat("table_reference_bearing", normalized).apply()
         dialView.setBearing(normalized)
         referenceStatus.text =
-            "Referência salva: ${decimal.format(normalized.toDouble())}°. Alinhe a borda superior do telefone com essa direção."
+            "Referência salva: ${decimal.format(normalized.toDouble())}°. Este valor é uma direção conhecida informada por você."
     }
 
     private fun restoreReference() {
@@ -294,7 +296,7 @@ class MainActivity : Activity() {
             referenceInput.setText(saved.toString())
             dialView.setBearing(saved)
             referenceStatus.text =
-                "Referência salva: ${decimal.format(saved.toDouble())}°. Para usá-la, alinhe fisicamente a borda superior do telefone com essa direção."
+                "Referência salva: ${decimal.format(saved.toDouble())}°. "
         }
     }
 
@@ -371,10 +373,15 @@ class MainActivity : Activity() {
  */
 private class DirectionDialView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var bearing = 0f
+    private var declination: Float? = null
 
     fun setBearing(value: Float) {
-        bearing = value
+        // Mantido para compatibilidade com a referência salva; o mostrador usa o norte verdadeiro como zero.
+        invalidate()
+    }
+
+    fun setDeclination(value: Float?) {
+        declination = value
         invalidate()
     }
 
@@ -383,7 +390,7 @@ private class DirectionDialView(context: Context) : View(context) {
         val side = minOf(width, height).toFloat()
         val cx = width / 2f
         val cy = height / 2f
-        val radius = side * 0.43f
+        val radius = side * 0.40f
 
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = side * 0.009f
@@ -395,12 +402,14 @@ private class DirectionDialView(context: Context) : View(context) {
             val inner = radius - if (major) side * 0.075f else side * 0.035f
             val outer = radius - side * 0.012f
             val angle = Math.toRadians(degree.toDouble() - 90.0)
-            val x1 = cx + kotlin.math.cos(angle).toFloat() * inner
-            val y1 = cy + kotlin.math.sin(angle).toFloat() * inner
-            val x2 = cx + kotlin.math.cos(angle).toFloat() * outer
-            val y2 = cy + kotlin.math.sin(angle).toFloat() * outer
             paint.strokeWidth = if (major) side * 0.009f else side * 0.004f
-            canvas.drawLine(x1, y1, x2, y2, paint)
+            canvas.drawLine(
+                cx + kotlin.math.cos(angle).toFloat() * inner,
+                cy + kotlin.math.sin(angle).toFloat() * inner,
+                cx + kotlin.math.cos(angle).toFloat() * outer,
+                cy + kotlin.math.sin(angle).toFloat() * outer,
+                paint
+            )
         }
 
         paint.style = Paint.Style.FILL
@@ -424,32 +433,51 @@ private class DirectionDialView(context: Context) : View(context) {
             )
         }
 
-        canvas.save()
-        canvas.rotate(bearing, cx, cy)
-        val needle = Path().apply {
-            moveTo(cx, cy - radius * 0.69f)
-            lineTo(cx - side * 0.045f, cy)
-            lineTo(cx + side * 0.045f, cy)
-            close()
-        }
-        paint.color = Color.rgb(190, 55, 45)
-        canvas.drawPath(needle, paint)
-        val tail = Path().apply {
-            moveTo(cx, cy + radius * 0.52f)
-            lineTo(cx - side * 0.035f, cy)
-            lineTo(cx + side * 0.035f, cy)
-            close()
-        }
-        paint.color = Color.rgb(65, 105, 78)
-        canvas.drawPath(tail, paint)
-        canvas.restore()
+        // Norte geográfico: zero grau, no topo.
+        drawDirectionMarker(canvas, cx, cy, radius, 0f, Color.rgb(190, 55, 45))
 
+        val localDeclination = declination
+        if (localDeclination != null) {
+            // O norte magnético tem azimute geográfico igual à declinação local.
+            drawDirectionMarker(canvas, cx, cy, radius, localDeclination, Color.rgb(35, 115, 75))
+        }
+
+        paint.style = Paint.Style.FILL
         paint.color = Color.rgb(50, 55, 50)
         canvas.drawCircle(cx, cy, side * 0.025f, paint)
 
-        paint.textSize = side * 0.045f
+        paint.textSize = side * 0.042f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        paint.color = Color.DKGRAY
-        canvas.drawText("0° / 360°", cx, cy + radius + side * 0.075f, paint)
+        paint.color = Color.rgb(190, 55, 45)
+        canvas.drawText("N geográfico", cx, cy + radius + side * 0.09f, paint)
+        paint.color = if (localDeclination == null) Color.GRAY else Color.rgb(35, 115, 75)
+        val magneticLabel = if (localDeclination == null) {
+            "N magnético: aguardando localização"
+        } else {
+            "N magnético: \${"%.2f".format(java.util.Locale.US, localDeclination)}°"
+        }
+        canvas.drawText(magneticLabel, cx, cy + radius + side * 0.15f, paint)
+    }
+
+    private fun drawDirectionMarker(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        azimuth: Float,
+        color: Int
+    ) {
+        canvas.save()
+        canvas.rotate(azimuth, cx, cy)
+        val marker = Path().apply {
+            moveTo(cx, cy - radius * 0.78f)
+            lineTo(cx - width * 0.035f, cy - radius * 0.60f)
+            lineTo(cx + width * 0.035f, cy - radius * 0.60f)
+            close()
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        canvas.drawPath(marker, paint)
+        canvas.restore()
     }
 }
