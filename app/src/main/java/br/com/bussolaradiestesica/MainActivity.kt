@@ -258,7 +258,7 @@ class MainActivity : Activity() {
             location.latitude.toFloat(),
             location.longitude.toFloat(),
             altitude,
-            Date(location.time)
+            location.time
         )
         val declination = field.declination
         currentDeclination = declination
