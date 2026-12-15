@@ -18,6 +18,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.graphics.Typeface
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.View
 import android.util.TypedValue
 import android.text.InputType
 import java.text.DecimalFormat
@@ -32,6 +36,9 @@ class MainActivity : Activity() {
     private lateinit var explanationText: TextView
     private lateinit var trueBearingInput: EditText
     private lateinit var conversionResultText: TextView
+    private lateinit var referenceInput: EditText
+    private lateinit var dialView: DirectionDialView
+    private lateinit var referenceStatus: TextView
     private var currentDeclination: Float? = null
     private var previousLocation: Location? = null
     private var lastLocation: Location? = null
@@ -118,6 +125,43 @@ class MainActivity : Activity() {
             setOnClickListener { convertBearing() }
         }
         page.addView(convertButton, matchWidth())
+
+        val dialTitle = makeText("MOSTRADOR DE REFERÊNCIA", 17f, true)
+        dialTitle.setPadding(0, dp(24), 0, dp(6))
+        page.addView(dialTitle, matchWrap())
+
+        val dialHint = makeText(
+            "A seta mostra o ângulo que você informar. O mostrador não detecta o norte sozinho.",
+            13f, false
+        )
+        page.addView(dialHint, matchWrap())
+
+        dialView = DirectionDialView(this)
+        val dialParams = LinearLayout.LayoutParams(dp(280), dp(280))
+        dialParams.gravity = Gravity.CENTER
+        dialParams.topMargin = dp(10)
+        dialParams.bottomMargin = dp(10)
+        page.addView(dialView, dialParams)
+
+        referenceInput = EditText(this).apply {
+            hint = "Azimute geográfico da referência (0° a 360°)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+        }
+        page.addView(referenceInput, matchWidth())
+
+        val referenceButton = Button(this).apply {
+            text = "MARCAR DIREÇÃO NO MOSTRADOR"
+            setOnClickListener { setReferenceBearing() }
+        }
+        page.addView(referenceButton, matchWidth())
+
+        referenceStatus = makeText(
+            "Nenhuma direção de referência marcada.", 13f, false
+        )
+        referenceStatus.setPadding(0, dp(6), 0, dp(4))
+        page.addView(referenceStatus, matchWrap())
 
         val locateButton = Button(this).apply {
             text = "OBTER / ATUALIZAR LOCALIZAÇÃO"
@@ -228,6 +272,19 @@ class MainActivity : Activity() {
         statusText.text = "Localização atualizada"
     }
 
+    private fun setReferenceBearing() {
+        val input = referenceInput.text.toString().trim().replace(',', '.')
+        val bearing = input.toFloatOrNull()
+        if (bearing == null || bearing < 0f || bearing > 360f) {
+            referenceStatus.text = "Digite um azimute válido entre 0° e 360°."
+            return
+        }
+        val normalized = if (bearing == 360f) 0f else bearing
+        dialView.setBearing(normalized)
+        referenceStatus.text =
+            "Referência marcada: ${decimal.format(normalized.toDouble())}° a partir do norte geográfico."
+    }
+
     private fun convertBearing() {
         val input = trueBearingInput.text.toString().trim().replace(',', '.')
         val trueBearing = input.toFloatOrNull()
@@ -292,4 +349,94 @@ class MainActivity : Activity() {
     private fun matchWidth() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = dp(8) }
+}
+
+
+/**
+ * Mostrador visual: a seta representa somente o azimute digitado pelo usuário.
+ * Não lê sensores nem determina automaticamente a orientação física do telefone.
+ */
+private class DirectionDialView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var bearing = 0f
+
+    fun setBearing(value: Float) {
+        bearing = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val side = minOf(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = side * 0.43f
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = side * 0.009f
+        paint.color = Color.rgb(75, 95, 78)
+        canvas.drawCircle(cx, cy, radius, paint)
+
+        for (degree in 0 until 360 step 5) {
+            val major = degree % 30 == 0
+            val inner = radius - if (major) side * 0.075f else side * 0.035f
+            val outer = radius - side * 0.012f
+            val angle = Math.toRadians(degree.toDouble() - 90.0)
+            val x1 = cx + kotlin.math.cos(angle).toFloat() * inner
+            val y1 = cy + kotlin.math.sin(angle).toFloat() * inner
+            val x2 = cx + kotlin.math.cos(angle).toFloat() * outer
+            val y2 = cy + kotlin.math.sin(angle).toFloat() * outer
+            paint.strokeWidth = if (major) side * 0.009f else side * 0.004f
+            canvas.drawLine(x1, y1, x2, y2, paint)
+        }
+
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        paint.textSize = side * 0.075f
+        val labels = listOf(
+            Triple("N", 0.0, Color.rgb(175, 55, 45)),
+            Triple("L", 90.0, Color.rgb(45, 65, 50)),
+            Triple("S", 180.0, Color.rgb(45, 65, 50)),
+            Triple("O", 270.0, Color.rgb(45, 65, 50))
+        )
+        for ((label, degrees, color) in labels) {
+            val a = Math.toRadians(degrees - 90.0)
+            paint.color = color
+            canvas.drawText(
+                label,
+                cx + kotlin.math.cos(a).toFloat() * radius * 0.78f,
+                cy + kotlin.math.sin(a).toFloat() * radius * 0.78f + paint.textSize * 0.34f,
+                paint
+            )
+        }
+
+        canvas.save()
+        canvas.rotate(bearing, cx, cy)
+        val needle = Path().apply {
+            moveTo(cx, cy - radius * 0.69f)
+            lineTo(cx - side * 0.045f, cy)
+            lineTo(cx + side * 0.045f, cy)
+            close()
+        }
+        paint.color = Color.rgb(190, 55, 45)
+        canvas.drawPath(needle, paint)
+        val tail = Path().apply {
+            moveTo(cx, cy + radius * 0.52f)
+            lineTo(cx - side * 0.035f, cy)
+            lineTo(cx + side * 0.035f, cy)
+            close()
+        }
+        paint.color = Color.rgb(65, 105, 78)
+        canvas.drawPath(tail, paint)
+        canvas.restore()
+
+        paint.color = Color.rgb(50, 55, 50)
+        canvas.drawCircle(cx, cy, side * 0.025f, paint)
+
+        paint.textSize = side * 0.045f
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        paint.color = Color.DKGRAY
+        canvas.drawText("0° / 360°", cx, cy + radius + side * 0.075f, paint)
+    }
 }
