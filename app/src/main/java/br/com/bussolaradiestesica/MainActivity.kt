@@ -12,11 +12,13 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Typeface
 import android.graphics.Color
 import android.util.TypedValue
+import android.text.InputType
 import java.text.DecimalFormat
 import java.util.Date
 
@@ -27,6 +29,9 @@ class MainActivity : Activity() {
     private lateinit var declinationText: TextView
     private lateinit var bearingText: TextView
     private lateinit var explanationText: TextView
+    private lateinit var trueBearingInput: EditText
+    private lateinit var conversionResultText: TextView
+    private var currentDeclination: Float? = null
     private var previousLocation: Location? = null
     private var lastLocation: Location? = null
 
@@ -80,6 +85,37 @@ class MainActivity : Activity() {
         bearingText = makeText("Direção de deslocamento: —", 17f, true)
         bearingText.setPadding(0, dp(18), 0, dp(8))
         page.addView(bearingText, matchWrap())
+
+        val converterTitle = makeText("CONVERSOR DE DIREÇÃO", 17f, true)
+        converterTitle.setPadding(0, dp(18), 0, dp(4))
+        page.addView(converterTitle, matchWrap())
+
+        val converterHint = makeText(
+            "Informe um azimute medido a partir do norte geográfico (0° a 360°).",
+            13f, false
+        )
+        page.addView(converterHint, matchWrap())
+
+        trueBearingInput = EditText(this).apply {
+            hint = "Ex.: 90"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+        }
+        page.addView(trueBearingInput, matchWidth())
+
+        conversionResultText = makeText(
+            "A conversão ficará disponível após obter a localização.",
+            14f, true
+        )
+        conversionResultText.setPadding(0, dp(6), 0, dp(4))
+        page.addView(conversionResultText, matchWrap())
+
+        val convertButton = Button(this).apply {
+            text = "CONVERTER PARA NORTE MAGNÉTICO"
+            setOnClickListener { convertBearing() }
+        }
+        page.addView(convertButton, matchWidth())
 
         val locateButton = Button(this).apply {
             text = "OBTER / ATUALIZAR LOCALIZAÇÃO"
@@ -175,6 +211,7 @@ class MainActivity : Activity() {
             Date(location.time)
         )
         val declination = field.declination
+        currentDeclination = declination
         val direction = if (declination >= 0) "leste" else "oeste"
         declinationText.text =
             "Declinação: ${decimal.format(kotlin.math.abs(declination.toDouble()))}° $direction"
@@ -186,6 +223,26 @@ class MainActivity : Activity() {
         }
 
         statusText.text = "Localização atualizada"
+    }
+
+    private fun convertBearing() {
+        val input = trueBearingInput.text.toString().trim().replace(',', '.')
+        val trueBearing = input.toFloatOrNull()
+        if (trueBearing == null || trueBearing < 0f || trueBearing > 360f) {
+            conversionResultText.text = "Digite um ângulo válido entre 0° e 360°."
+            return
+        }
+        val declination = currentDeclination
+        if (declination == null) {
+            conversionResultText.text = "Primeiro obtenha a localização para calcular a declinação local."
+            return
+        }
+
+        // Declinação positiva significa leste; azimute magnético = azimute verdadeiro - declinação.
+        val magneticBearing = ((trueBearing - declination) % 360f + 360f) % 360f
+        conversionResultText.text =
+            "Azimute geográfico: ${decimal.format(trueBearing.toDouble())}°\n" +
+            "Azimute magnético calculado: ${decimal.format(magneticBearing.toDouble())}°"
     }
 
     private fun updatePermissionState() {
