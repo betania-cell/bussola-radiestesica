@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.graphics.Typeface
 import android.graphics.Color
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
+        val scroll = ScrollView(this)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -148,7 +150,8 @@ class MainActivity : Activity() {
         explanationText.setPadding(dp(4), dp(16), dp(4), 0)
         page.addView(explanationText, matchWrap())
 
-        setContentView(page)
+        scroll.addView(page)
+        setContentView(scroll)
     }
 
     private fun startLocation() {
